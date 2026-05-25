@@ -1,0 +1,2436 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-[#121212]">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ACE REMNANTS - Warehouse Management System</title>
+    
+    <!-- Tailwind CSS CDN with custom config -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        darkbg: '#1A1A1A',
+                        emeraldaccent: '#50C878',
+                        darkcard: '#222222',
+                        darkborder: '#333333',
+                    },
+                    fontFamily: {
+                        sans: ['Outfit', 'Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- Google Fonts: Outfit & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <!-- Supabase JS Client -->
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+
+    <!-- React and ReactDOM -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+
+    <!-- Babel Standalone for in-browser JSX compilation -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        /* Custom scrollbar for premium dark aesthetic */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1A1A1A;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #333333;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #50C878;
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #121212;
+            color: #E0E0E0;
+            overflow: hidden;
+        }
+        .header-font {
+            font-family: 'Outfit', sans-serif;
+        }
+        /* Custom animations */
+        .fade-in {
+            animation: fadeIn 0.3s ease-out forwards;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .glow-emerald {
+            box-shadow: 0 0 15px rgba(80, 200, 120, 0.15);
+        }
+        .glow-emerald-hover:hover {
+            box-shadow: 0 0 20px rgba(80, 200, 120, 0.3);
+            border-color: #50C878;
+        }
+    </style>
+</head>
+<body class="h-full">
+    <div id="root" class="h-full"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef, useMemo } = React;
+
+        // ==========================================
+        // LOCAL STORAGE BACKEND FALLBACK (Offline Testing)
+        // ==========================================
+        const INITIALIZE_LOCAL_MOCK_DATA = () => {
+            if (!localStorage.getItem('ace_inventory')) {
+                const mockInventory = [];
+                // Generate 6,000 mock SKU items
+                for (let i = 1; i <= 6000; i++) {
+                    const skuNum = String(i).padStart(4, '0');
+                    const locationNum = String(Math.floor(Math.random() * 24) + 1).padStart(3, '0');
+                    
+                    // Injecting some 0-quantity items to test hiding logic
+                    // ~30% items will have 0 inventory, the rest will have random amounts
+                    const quantity = Math.random() > 0.3 ? Math.floor(Math.random() * 150) + 1 : 0;
+                    
+                    mockInventory.push({
+                        sku: `SKU-${skuNum}`,
+                        description: `Industrial Remnant Component Type-${String.fromCharCode(65 + (i % 26))}${i % 100}`,
+                        quantity: quantity,
+                        price: parseFloat((Math.random() * 450 + 10.50).toFixed(2)),
+                        location: locationNum,
+                        created_at: new Date(Date.now() - Math.random() * 30 * 24 * 60 * 60 * 1000).toISOString(),
+                        updated_at: new Date(Date.now() - Math.random() * 5 * 24 * 60 * 60 * 1000).toISOString()
+                    });
+                }
+                localStorage.setItem('ace_inventory', JSON.stringify(mockInventory));
+                
+                // Add some default transactions
+                const mockTransactions = [];
+                const types = ['store', 'withdraw'];
+                const requestors = ['John Doe', 'Alice Smith', 'Robert Chen', 'Sarah Jenkins'];
+                
+                for (let i = 1; i <= 80; i++) {
+                    const randSkuIndex = Math.floor(Math.random() * 200);
+                    const skuObj = mockInventory[randSkuIndex];
+                    const transType = types[Math.floor(Math.random() * 2)];
+                    
+                    mockTransactions.push({
+                        id: crypto.randomUUID ? crypto.randomUUID() : `tx-${Math.random().toString(36).substr(2, 9)}`,
+                        date: new Date(Date.now() - Math.random() * 15 * 24 * 60 * 60 * 1000).toISOString(),
+                        sku: skuObj.sku,
+                        description: skuObj.description,
+                        quantity: Math.floor(Math.random() * 10) + 1,
+                        requestor: transType === 'withdraw' ? requestors[Math.floor(Math.random() * requestors.length)] : 'System Intake',
+                        user_id: 'mock-user-id-1',
+                        user_email: 'admin@aceremnants.com',
+                        type: transType
+                    });
+                }
+                localStorage.setItem('ace_transactions', JSON.stringify(mockTransactions));
+            }
+
+            if (!localStorage.getItem('ace_users')) {
+                // Prepopulate with a default approved Admin and a pending user
+                const mockUsers = [
+                    {
+                        id: 'mock-user-id-1',
+                        email: 'admin@aceremnants.com',
+                        full_name: 'Lead Admin',
+                        role: 'admin',
+                        approved: true,
+                        created_at: new Date().toISOString()
+                    },
+                    {
+                        id: 'mock-user-id-2',
+                        email: 'user@aceremnants.com',
+                        full_name: 'Standard Staff',
+                        role: 'user',
+                        approved: true,
+                        created_at: new Date().toISOString()
+                    },
+                    {
+                        id: 'mock-user-id-3',
+                        email: 'applicant@aceremnants.com',
+                        full_name: 'Pending Applicant',
+                        role: 'user',
+                        approved: false,
+                        created_at: new Date().toISOString()
+                    }
+                ];
+                localStorage.setItem('ace_users', JSON.stringify(mockUsers));
+            }
+        };
+
+        INITIALIZE_LOCAL_MOCK_DATA();
+
+        // ==========================================
+        // SUPABASE CLIENT SETUP
+        // ==========================================
+        const DEFAULT_SUPABASE_URL = "https://xzulsfidvbjxcoahyhsj.supabase.co";
+        
+        // Helper to retrieve user configuration
+        const getSupabaseConfig = () => {
+            const url = localStorage.getItem('supabase_url') || DEFAULT_SUPABASE_URL;
+            const key = localStorage.getItem('supabase_anon_key') || "";
+            return { url, key };
+        };
+
+        const createSupabaseInstance = () => {
+            const { url, key } = getSupabaseConfig();
+            if (url && key) {
+                try {
+                    return supabase.createClient(url, key);
+                } catch (e) {
+                    console.error("Failed to initialize Supabase client", e);
+                    return null;
+                }
+            }
+            return null;
+        };
+
+        // ==========================================
+        // REACT APPLICATION COMPONENT
+        // ==========================================
+        function App() {
+            // State
+            const [supabaseClient, setSupabaseClient] = useState(createSupabaseInstance());
+            const [supabaseEnabled, setSupabaseEnabled] = useState(false);
+            const [configModalOpen, setConfigModalOpen] = useState(false);
+            const [sbUrl, setSbUrl] = useState(localStorage.getItem('supabase_url') || DEFAULT_SUPABASE_URL);
+            const [sbKey, setSbKey] = useState(localStorage.getItem('supabase_anon_key') || "");
+            
+            // Sidebar Collapsible
+            const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+            
+            // Current Section
+            const [activeSection, setActiveSection] = useState('dashboard');
+            
+            // Auth State
+            const [currentUser, setCurrentUser] = useState(null);
+            const [authLoading, setAuthLoading] = useState(true);
+            const [authMode, setAuthMode] = useState('login'); // 'login' or 'register'
+            
+            // App state alerts
+            const [globalNotification, setGlobalNotification] = useState(null);
+
+            const showNotification = (message, type = 'success') => {
+                setGlobalNotification({ message, type });
+                setTimeout(() => setGlobalNotification(null), 5000);
+            };
+
+            // Test Supabase Connection & sync Auth state
+            useEffect(() => {
+                const verifySupabase = async () => {
+                    const client = supabaseClient;
+                    if (client) {
+                        try {
+                            const { data, error } = await client.from('users').select('count', { count: 'exact', head: true });
+                            if (error && error.message.includes('API key')) {
+                                setSupabaseEnabled(false);
+                            } else {
+                                setSupabaseEnabled(true);
+                                // Set up listener for auth
+                                const { data: { subscription } } = client.auth.onAuthStateChange(async (event, session) => {
+                                    if (session) {
+                                        // Fetch complete profile details
+                                        const { data: profile } = await client
+                                            .from('users')
+                                            .select('*')
+                                            .eq('id', session.user.id)
+                                            .single();
+                                        
+                                        if (profile) {
+                                            setCurrentUser({
+                                                id: session.user.id,
+                                                email: session.user.email,
+                                                full_name: profile.full_name,
+                                                role: profile.role,
+                                                approved: profile.approved
+                                            });
+                                        } else {
+                                            // Fallback profile details
+                                            setCurrentUser({
+                                                id: session.user.id,
+                                                email: session.user.email,
+                                                full_name: 'Supabase User',
+                                                role: 'user',
+                                                approved: false
+                                            });
+                                        }
+                                    } else {
+                                        setCurrentUser(null);
+                                    }
+                                    setAuthLoading(false);
+                                });
+                                return () => subscription?.unsubscribe();
+                            }
+                        } catch (e) {
+                            setSupabaseEnabled(false);
+                        }
+                    } else {
+                        setSupabaseEnabled(false);
+                    }
+                    
+                    // Fallback to local storage auth check if Supabase is disabled or fails
+                    if (!supabaseEnabled) {
+                        const loggedInId = localStorage.getItem('ace_logged_in_user');
+                        if (loggedInId) {
+                            const users = JSON.parse(localStorage.getItem('ace_users') || '[]');
+                            const found = users.find(u => u.id === loggedInId);
+                            if (found) {
+                                setCurrentUser(found);
+                            } else {
+                                localStorage.removeItem('ace_logged_in_user');
+                                setCurrentUser(null);
+                            }
+                        }
+                        setAuthLoading(false);
+                    }
+                };
+
+                verifySupabase();
+            }, [supabaseClient, supabaseEnabled]);
+
+            // Handler to save Supabase config
+            const handleSaveConfig = (e) => {
+                e.preventDefault();
+                localStorage.setItem('supabase_url', sbUrl);
+                localStorage.setItem('supabase_anon_key', sbKey);
+                const newClient = createSupabaseInstance();
+                setSupabaseClient(newClient);
+                setConfigModalOpen(false);
+                showNotification("Supabase credentials saved. Reconnecting...", "info");
+                window.location.reload(); // Refresh to re-initialize everything cleanly
+            };
+
+            // Database Actions (Dispatched either to Supabase or LocalStorage)
+            const db = useMemo(() => {
+                const useLocal = !supabaseEnabled;
+                
+                return {
+                    isMock: useLocal,
+                    
+                    // INVENTORY SERVICES
+                    getInventory: async (page = 0, limit = 1000, search = "", location = "") => {
+                        if (!useLocal) {
+                            try {
+                                let query = supabaseClient
+                                    .from('inventory')
+                                    .select('*', { count: 'exact' })
+                                    .order('sku', { ascending: true })
+                                    .range(page * limit, (page + 1) * limit - 1);
+                                
+                                if (search) {
+                                    query = query.or(`sku.ilike.%${search}%,description.ilike.%${search}%`);
+                                }
+                                if (location) {
+                                    query = query.eq('location', location);
+                                }
+                                
+                                const { data, count, error } = await query;
+                                if (error) throw error;
+                                return { data, total: count };
+                            } catch (e) {
+                                console.error("Supabase Inventory Query Error, using local fallback", e);
+                            }
+                        }
+                        
+                        // Local storage fallback
+                        let list = JSON.parse(localStorage.getItem('ace_inventory') || '[]');
+                        if (search) {
+                            const s = search.toLowerCase();
+                            list = list.filter(item => 
+                                item.sku.toLowerCase().includes(s) || 
+                                (item.description && item.description.toLowerCase().includes(s))
+                            );
+                        }
+                        if (location) {
+                            list = list.filter(item => item.location === location);
+                        }
+                        
+                        const start = page * limit;
+                        const pageData = list.slice(start, start + limit);
+                        return { data: pageData, total: list.length };
+                    },
+
+                    saveInventoryBatch: async (items) => {
+                        if (!useLocal) {
+                            const { data, error } = await supabaseClient
+                                .from('inventory')
+                                .upsert(items, { onConflict: 'sku' });
+                            if (error) throw error;
+                            return data;
+                        }
+                        
+                        // Local Storage upsert
+                        const list = JSON.parse(localStorage.getItem('ace_inventory') || '[]');
+                        const lookup = new Map(list.map(item => [item.sku, item]));
+                        
+                        items.forEach(newItem => {
+                            const existing = lookup.get(newItem.sku);
+                            lookup.set(newItem.sku, {
+                                sku: newItem.sku,
+                                description: newItem.description || (existing ? existing.description : ''),
+                                quantity: newItem.quantity !== undefined ? newItem.quantity : (existing ? existing.quantity : 0),
+                                price: newItem.price !== undefined ? newItem.price : (existing ? existing.price : 0.0),
+                                location: newItem.location || (existing ? existing.location : '001'),
+                                created_at: existing ? existing.created_at : new Date().toISOString(),
+                                updated_at: new Date().toISOString()
+                            });
+                        });
+                        
+                        localStorage.setItem('ace_inventory', JSON.stringify(Array.from(lookup.values())));
+                        return true;
+                    },
+
+                    storeInventory: async (sku, description, quantity, location) => {
+                        const timestamp = new Date().toISOString();
+                        
+                        if (!useLocal) {
+                            const { data, error } = await supabaseClient.rpc('store_stock', {
+                                p_sku: sku,
+                                p_description: description,
+                                p_quantity: quantity,
+                                p_location: location
+                            });
+                            
+                            if (error) throw error;
+                            return true;
+                        }
+
+                        // Local fallback
+                        const list = JSON.parse(localStorage.getItem('ace_inventory') || '[]');
+                        const index = list.findIndex(item => item.sku === sku);
+                        let finalDesc = description;
+                        
+                        if (index > -1) {
+                            list[index].quantity += quantity;
+                            list[index].location = location;
+                            list[index].updated_at = timestamp;
+                            if (!finalDesc) finalDesc = list[index].description;
+                            list[index].description = finalDesc;
+                        } else {
+                            list.push({
+                                sku,
+                                description,
+                                quantity,
+                                price: 0.0,
+                                location,
+                                created_at: timestamp,
+                                updated_at: timestamp
+                            });
+                        }
+                        
+                        localStorage.setItem('ace_inventory', JSON.stringify(list));
+
+                        // Log transaction
+                        const txs = JSON.parse(localStorage.getItem('ace_transactions') || '[]');
+                        txs.unshift({
+                            id: `tx-${Math.random().toString(36).substr(2, 9)}`,
+                            date: timestamp,
+                            sku,
+                            description: finalDesc || 'No Description',
+                            quantity,
+                            requestor: 'System Intake',
+                            user_id: currentUser.id,
+                            user_email: currentUser.email,
+                            type: 'store'
+                        });
+                        localStorage.setItem('ace_transactions', JSON.stringify(txs));
+                        return true;
+                    },
+
+                    withdrawInventory: async (sku, quantity, requestor) => {
+                        const timestamp = new Date().toISOString();
+
+                        if (!useLocal) {
+                            const { data, error } = await supabaseClient.rpc('withdraw_stock', {
+                                p_sku: sku,
+                                p_quantity: quantity,
+                                p_requestor: requestor
+                            });
+                            
+                            if (error) throw error;
+                            return true;
+                        }
+
+                        // Local Storage
+                        const list = JSON.parse(localStorage.getItem('ace_inventory') || '[]');
+                        const idx = list.findIndex(item => item.sku === sku);
+                        
+                        if (idx === -1) throw new Error("SKU does not exist in inventory.");
+                        if (list[idx].quantity < quantity) throw new Error(`Insufficient stock. Available: ${list[idx].quantity}`);
+                        
+                        list[idx].quantity -= quantity;
+                        list[idx].updated_at = timestamp;
+                        localStorage.setItem('ace_inventory', JSON.stringify(list));
+
+                        // Log transaction
+                        const txs = JSON.parse(localStorage.getItem('ace_transactions') || '[]');
+                        txs.unshift({
+                            id: `tx-${Math.random().toString(36).substr(2, 9)}`,
+                            date: timestamp,
+                            sku,
+                            description: list[idx].description,
+                            quantity,
+                            requestor,
+                            user_id: currentUser.id,
+                            user_email: currentUser.email,
+                            type: 'withdraw'
+                        });
+                        localStorage.setItem('ace_transactions', JSON.stringify(txs));
+                        return true;
+                    },
+
+                    // TRANSACTIONS LEDGER SERVICES
+                    getTransactions: async () => {
+                        if (!useLocal) {
+                            const { data, error } = await supabaseClient
+                                .from('transactions')
+                                .select(`
+                                    id, date, sku, description, quantity, requestor, type,
+                                    users ( email )
+                                `)
+                                .order('date', { ascending: false });
+                            
+                            if (error) throw error;
+                            return data.map(tx => ({
+                                ...tx,
+                                user_email: tx.users ? tx.users.email : 'Unknown User'
+                            }));
+                        }
+                        
+                        return JSON.parse(localStorage.getItem('ace_transactions') || '[]');
+                    },
+
+                    // AUTH SERVICES (MOCK & SUPABASE)
+                    login: async (email, password) => {
+                        if (!useLocal) {
+                            const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+                            if (error) throw error;
+                            
+                            // Check approval
+                            const { data: profile } = await supabaseClient
+                                .from('users')
+                                .select('*')
+                                .eq('id', data.user.id)
+                                .single();
+                            
+                            if (!profile || !profile.approved) {
+                                await supabaseClient.auth.signOut();
+                                throw new Error("Your account is pending Administrator approval.");
+                            }
+                            return profile;
+                        }
+
+                        // Local Auth
+                        const users = JSON.parse(localStorage.getItem('ace_users') || '[]');
+                        const match = users.find(u => u.email === email && password !== ""); // Assume direct password matching in mock mode
+                        if (!match) throw new Error("Invalid credentials.");
+                        if (!match.approved) throw new Error("Your account is pending Administrator approval.");
+                        
+                        localStorage.setItem('ace_logged_in_user', match.id);
+                        setCurrentUser(match);
+                        return match;
+                    },
+
+                    register: async (email, password, fullName) => {
+                        if (!useLocal) {
+                            const { data, error } = await supabaseClient.auth.signUp({
+                                email,
+                                password,
+                                options: {
+                                    data: {
+                                        full_name: fullName
+                                    }
+                                }
+                            });
+                            if (error) throw error;
+                            return data;
+                        }
+
+                        // Local Mock Register
+                        const users = JSON.parse(localStorage.getItem('ace_users') || '[]');
+                        if (users.find(u => u.email === email)) throw new Error("Email already registered.");
+                        
+                        const isFirst = users.length === 0;
+                        const newUser = {
+                            id: `usr-${Math.random().toString(36).substr(2, 9)}`,
+                            email,
+                            full_name: fullName,
+                            role: isFirst ? 'admin' : 'user',
+                            approved: isFirst, // Auto approve first user
+                            created_at: new Date().toISOString()
+                        };
+                        
+                        users.push(newUser);
+                        localStorage.setItem('ace_users', JSON.stringify(users));
+                        return newUser;
+                    },
+
+                    signOut: async () => {
+                        if (!useLocal) {
+                            await supabaseClient.auth.signOut();
+                        } else {
+                            localStorage.removeItem('ace_logged_in_user');
+                            setCurrentUser(null);
+                        }
+                    },
+
+                    // ADMIN CONSOLE USER SERVICES
+                    getUsers: async () => {
+                        if (!useLocal) {
+                            const { data, error } = await supabaseClient
+                                .from('users')
+                                .select('*')
+                                .order('created_at', { ascending: false });
+                            if (error) throw error;
+                            return data;
+                        }
+                        return JSON.parse(localStorage.getItem('ace_users') || '[]');
+                    },
+
+                    updateUserApproval: async (userId, approved) => {
+                        if (!useLocal) {
+                            const { error } = await supabaseClient
+                                .from('users')
+                                .update({ approved })
+                                .eq('id', userId);
+                            if (error) throw error;
+                            return true;
+                        }
+
+                        const users = JSON.parse(localStorage.getItem('ace_users') || '[]');
+                        const idx = users.findIndex(u => u.id === userId);
+                        if (idx > -1) {
+                            users[idx].approved = approved;
+                            localStorage.setItem('ace_users', JSON.stringify(users));
+                        }
+                        return true;
+                    },
+
+                    updateUserRole: async (userId, role) => {
+                        if (!useLocal) {
+                            const { error } = await supabaseClient
+                                .from('users')
+                                .update({ role })
+                                .eq('id', userId);
+                            if (error) throw error;
+                            return true;
+                        }
+
+                        const users = JSON.parse(localStorage.getItem('ace_users') || '[]');
+                        const idx = users.findIndex(u => u.id === userId);
+                        if (idx > -1) {
+                            users[idx].role = role;
+                            localStorage.setItem('ace_users', JSON.stringify(users));
+                        }
+                        return true;
+                    }
+                };
+            }, [supabaseClient, supabaseEnabled, currentUser]);
+
+            // Sign out handler
+            const handleSignOut = async () => {
+                try {
+                    await db.signOut();
+                    setCurrentUser(null);
+                    showNotification("Signed out successfully.", "info");
+                } catch(e) {
+                    showNotification("Sign out failed", "error");
+                }
+            };
+
+            // Loading screen
+            if (authLoading) {
+                return (
+                    <div class="min-h-screen bg-[#121212] flex items-center justify-center flex-col">
+                        <div class="h-12 w-12 border-4 border-[#50C878] border-t-transparent rounded-full animate-spin"></div>
+                        <h2 class="mt-4 text-[#50C878] font-semibold header-font text-lg tracking-widest uppercase">Loading ACE REMNANTS...</h2>
+                    </div>
+                );
+            }
+
+            // Authentication Guard
+            if (!currentUser) {
+                return (
+                    <AuthScreen 
+                        authMode={authMode} 
+                        setAuthMode={setAuthMode} 
+                        db={db} 
+                        showNotification={showNotification}
+                        supabaseEnabled={supabaseEnabled}
+                        setConfigModalOpen={setConfigModalOpen}
+                    />
+                );
+            }
+
+            // User must be approved to access main systems
+            if (!currentUser.approved) {
+                return (
+                    <div class="min-h-screen bg-[#121212] flex items-center justify-center p-4">
+                        <div class="max-w-md w-full bg-[#1A1A1A] border border-[#333333] rounded-xl p-8 text-center glow-emerald">
+                            <div class="h-16 w-16 bg-yellow-950/40 border border-yellow-600/40 text-[#50C878] flex items-center justify-center rounded-full mx-auto mb-6 text-2xl">
+                                <i class="fa-solid fa-hourglass-half animate-pulse"></i>
+                            </div>
+                            <h2 class="text-2xl font-bold header-font text-white mb-2">Approval Pending</h2>
+                            <p class="text-gray-400 mb-6 text-sm">
+                                Your account (<strong>{currentUser.email}</strong>) has been registered. An administrator must approve your account before you can access the system.
+                            </p>
+                            <button 
+                                onClick={handleSignOut}
+                                class="w-full py-2 bg-zinc-800 hover:bg-zinc-700 text-white rounded-lg transition-colors border border-zinc-700 font-medium"
+                            >
+                                Log in with different account
+                            </button>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div class="h-screen flex overflow-hidden bg-[#121212] text-[#E0E0E0]">
+                    {/* Collapsible Sidebar */}
+                    <Sidebar 
+                        collapsed={sidebarCollapsed} 
+                        setCollapsed={setSidebarCollapsed} 
+                        activeSection={activeSection} 
+                        setActiveSection={setActiveSection}
+                        currentUser={currentUser}
+                        handleSignOut={handleSignOut}
+                    />
+
+                    {/* Main Content Area */}
+                    <div class="flex-1 flex flex-col overflow-hidden min-w-0">
+                        {/* Top Navbar */}
+                        <header class="h-16 bg-[#1A1A1A] border-b border-[#333] px-6 flex items-center justify-between">
+                            <div class="flex items-center space-x-3">
+                                <h1 class="header-font font-bold text-lg text-white tracking-wide uppercase">
+                                    ACE REMNANTS <span class="text-[#50C878] text-xs font-semibold px-2 py-0.5 rounded bg-[#50C878]/10 border border-[#50C878]/20 ml-2">{activeSection}</span>
+                                </h1>
+                            </div>
+                            
+                            <div class="flex items-center space-x-4">
+                                {/* Supabase Connection Badge */}
+                                <button 
+                                    onClick={() => setConfigModalOpen(true)}
+                                    class={`flex items-center space-x-2 px-3 py-1 rounded-full text-xs font-semibold border transition-all ${
+                                        supabaseEnabled 
+                                        ? 'bg-emerald-950/40 text-[#50C878] border-[#50C878]/30 hover:bg-emerald-900/40' 
+                                        : 'bg-yellow-950/40 text-[#50C878] border-yellow-600/30 hover:bg-yellow-900/40'
+                                    }`}
+                                >
+                                    <span class={`h-2 w-2 rounded-full ${supabaseEnabled ? 'bg-[#50C878] animate-pulse' : 'bg-yellow-500'}`}></span>
+                                    <span>{supabaseEnabled ? 'Supabase Database' : 'Local Fallback Database'}</span>
+                                    <i class="fa-solid fa-gear text-[10px]"></i>
+                                </button>
+
+                                {/* User details */}
+                                <div class="hidden sm:flex flex-col text-right">
+                                    <span class="text-xs font-bold text-white leading-tight">{currentUser.full_name || 'System User'}</span>
+                                    <span class="text-[10px] text-gray-500 capitalize">{currentUser.role}</span>
+                                </div>
+                                <div class="h-8 w-8 bg-zinc-800 border border-zinc-700 flex items-center justify-center rounded-full text-[#50C878] font-bold uppercase header-font">
+                                    {(currentUser.full_name || currentUser.email)[0]}
+                                </div>
+                            </div>
+                        </header>
+
+                        {/* Flash Notification Banner */}
+                        {globalNotification && (
+                            <div class={`px-6 py-2.5 text-sm flex items-center justify-between border-b transition-all fade-in ${
+                                globalNotification.type === 'error' ? 'bg-red-950/50 border-red-800 text-red-300' :
+                                globalNotification.type === 'info' ? 'bg-zinc-800 border-zinc-700 text-zinc-300' :
+                                'bg-emerald-950/50 border-[#50C878]/30 text-[#50C878]'
+                            }`}>
+                                <div class="flex items-center space-x-2">
+                                    <i class={`fa-solid ${
+                                        globalNotification.type === 'error' ? 'fa-circle-xmark' :
+                                        globalNotification.type === 'info' ? 'fa-circle-info' : 'fa-circle-check'
+                                    }`}></i>
+                                    <span>{globalNotification.message}</span>
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Primary Router Window */}
+                        <main class="flex-1 overflow-y-auto bg-[#121212] p-6 relative">
+                            {activeSection === 'dashboard' && <Dashboard db={db} />}
+                            {activeSection === 'inventory' && <Inventory db={db} showNotification={showNotification} />}
+                            {activeSection === 'storing' && <Storing db={db} showNotification={showNotification} />}
+                            {activeSection === 'withdrawal' && <Withdrawal db={db} showNotification={showNotification} />}
+                            {activeSection === 'history' && <TransactionHistory db={db} />}
+                            {activeSection === 'profile' && <UserProfile currentUser={currentUser} db={db} showNotification={showNotification} />}
+                        </main>
+                    </div>
+
+                    {/* Supabase Config Modal */}
+                    {configModalOpen && (
+                        <SupabaseConfigModal 
+                            isOpen={configModalOpen} 
+                            onClose={() => setConfigModalOpen(false)}
+                            sbUrl={sbUrl}
+                            setSbUrl={setSbUrl}
+                            sbKey={sbKey}
+                            setSbKey={setSbKey}
+                            handleSaveConfig={handleSaveConfig}
+                        />
+                    )}
+                </div>
+            );
+        }
+
+        // ==========================================
+        // SIDEBAR COMPONENT
+        // ==========================================
+        function Sidebar({ collapsed, setCollapsed, activeSection, setActiveSection, currentUser, handleSignOut }) {
+            const menuItems = [
+                { id: 'dashboard', label: 'Dashboard', icon: 'fa-chart-pie' },
+                { id: 'inventory', label: 'Inventory', icon: 'fa-boxes-stacked' },
+                { id: 'storing', label: 'Storing', icon: 'fa-circle-arrow-down' },
+                { id: 'withdrawal', label: 'Withdrawal', icon: 'fa-circle-arrow-up' },
+                { id: 'history', label: 'Transaction History', icon: 'fa-list-ol' },
+                { id: 'profile', label: 'User Profile', icon: 'fa-user-gear' }
+            ];
+
+            return (
+                <div class={`h-full bg-[#1A1A1A] border-r border-[#333] flex flex-col justify-between transition-all duration-300 ${collapsed ? 'w-16' : 'w-64'}`}>
+                    <div>
+                        {/* Logo section */}
+                        <div class="h-16 flex items-center justify-between px-4 border-b border-[#333]">
+                            {!collapsed && (
+                                <div class="flex items-center space-x-2">
+                                    <div class="h-8 w-8 bg-[#50C878]/10 border border-[#50C878] rounded flex items-center justify-center text-[#50C878]">
+                                        <i class="fa-solid fa-cube text-sm"></i>
+                                    </div>
+                                    <span class="header-font font-extrabold text-[#50C878] tracking-widest text-sm uppercase">ACE REMNANTS</span>
+                                </div>
+                            )}
+                            {collapsed && (
+                                <div class="h-8 w-8 bg-[#50C878]/10 border border-[#50C878] rounded flex items-center justify-center text-[#50C878] mx-auto">
+                                    <i class="fa-solid fa-cube text-sm"></i>
+                                </div>
+                            )}
+                            <button 
+                                onClick={() => setCollapsed(!collapsed)}
+                                class="hidden md:block text-gray-500 hover:text-white transition-colors p-1"
+                            >
+                                <i class={`fa-solid ${collapsed ? 'fa-angles-right' : 'fa-angles-left'}`}></i>
+                            </button>
+                        </div>
+
+                        {/* Navigation list */}
+                        <nav class="mt-6 px-2 space-y-1">
+                            {menuItems.map(item => {
+                                const isActive = activeSection === item.id;
+                                return (
+                                    <button
+                                        key={item.id}
+                                        onClick={() => setActiveSection(item.id)}
+                                        class={`w-full group flex items-center rounded-lg py-2 px-3 text-sm font-medium transition-all relative ${
+                                            isActive 
+                                            ? 'bg-[#50C878]/10 text-[#50C878] border-l-2 border-[#50C878] rounded-l-none pl-2.5' 
+                                            : 'text-gray-400 hover:text-white hover:bg-zinc-800'
+                                        }`}
+                                        title={collapsed ? item.label : undefined}
+                                    >
+                                        <div class={`flex items-center ${collapsed ? 'mx-auto justify-center' : 'space-x-3'}`}>
+                                            <i class={`fa-solid ${item.icon} text-lg w-5 text-center ${isActive ? 'text-[#50C878]' : 'text-gray-500 group-hover:text-white'}`}></i>
+                                            {!collapsed && <span>{item.label}</span>}
+                                        </div>
+                                    </button>
+                                );
+                            })}
+                        </nav>
+                    </div>
+
+                    {/* Footer / Sign Out */}
+                    <div class="p-2 border-t border-[#333] space-y-1">
+                        <button
+                            onClick={handleSignOut}
+                            class="w-full flex items-center rounded-lg py-2 px-3 text-sm font-medium text-red-500 hover:bg-red-950/20 transition-colors"
+                            title={collapsed ? "Sign Out" : undefined}
+                        >
+                            <div class={`flex items-center ${collapsed ? 'mx-auto' : 'space-x-3'}`}>
+                                <i class="fa-solid fa-right-from-bracket text-lg w-5 text-center"></i>
+                                {!collapsed && <span>Sign Out</span>}
+                            </div>
+                        </button>
+                    </div>
+                </div>
+            );
+        }
+
+        // ==========================================
+        // AUTH SCREEN COMPONENT
+        // ==========================================
+        function AuthScreen({ authMode, setAuthMode, db, showNotification, supabaseEnabled, setConfigModalOpen }) {
+            const [email, setEmail] = useState('');
+            const [password, setPassword] = useState('');
+            const [fullName, setFullName] = useState('');
+            const [loading, setLoading] = useState(false);
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                setLoading(true);
+                try {
+                    if (authMode === 'login') {
+                        await db.login(email, password);
+                        showNotification("Welcome back! Login verified.", "success");
+                    } else {
+                        await db.register(email, password, fullName);
+                        if (db.isMock) {
+                            showNotification("Mock account registered. Please log in.", "success");
+                            setAuthMode('login');
+                        } else {
+                            showNotification("Registration complete. Waiting for approval.", "info");
+                            setAuthMode('login');
+                        }
+                    }
+                } catch(e) {
+                    showNotification(e.message || "Authentication error", "error");
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            return (
+                <div class="min-h-screen bg-[#121212] flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative overflow-hidden">
+                    {/* Glowing emerald backdrop decorative lights */}
+                    <div class="absolute -top-40 -left-40 w-96 h-96 bg-[#50C878]/10 rounded-full blur-[100px] pointer-events-none"></div>
+                    <div class="absolute -bottom-40 -right-40 w-96 h-96 bg-[#50C878]/5 rounded-full blur-[100px] pointer-events-none"></div>
+                    
+                    <div class="sm:mx-auto sm:w-full sm:max-w-md text-center z-10">
+                        <div class="h-16 w-16 bg-[#50C878]/10 border border-[#50C878] rounded-2xl flex items-center justify-center text-[#50C878] mx-auto text-3xl mb-4 shadow-xl">
+                            <i class="fa-solid fa-cube animate-pulse"></i>
+                        </div>
+                        <h2 class="header-font text-3xl font-extrabold text-white tracking-widest uppercase">ACE REMNANTS</h2>
+                        <p class="mt-2 text-sm text-gray-500 font-medium">Warehouse Management Console</p>
+                    </div>
+
+                    <div class="mt-8 sm:mx-auto sm:w-full sm:max-w-md z-10">
+                        <div class="bg-[#1A1A1A] py-8 px-4 border border-[#333] rounded-xl sm:px-10 shadow-2xl glow-emerald">
+                            <div class="flex justify-between border-b border-[#333] pb-4 mb-6">
+                                <button 
+                                    onClick={() => setAuthMode('login')}
+                                    class={`flex-1 text-center font-semibold text-sm pb-2 border-b-2 transition-colors ${authMode === 'login' ? 'border-[#50C878] text-[#50C878]' : 'border-transparent text-gray-400 hover:text-white'}`}
+                                >
+                                    Login
+                                </button>
+                                <button 
+                                    onClick={() => setAuthMode('register')}
+                                    class={`flex-1 text-center font-semibold text-sm pb-2 border-b-2 transition-colors ${authMode === 'register' ? 'border-[#50C878] text-[#50C878]' : 'border-transparent text-gray-400 hover:text-white'}`}
+                                >
+                                    Register
+                                </button>
+                            </div>
+
+                            <form class="space-y-6" onSubmit={handleSubmit}>
+                                {authMode === 'register' && (
+                                    <div>
+                                        <label htmlFor="fullName" class="block text-xs font-bold text-gray-400 uppercase tracking-wide">Full Name</label>
+                                        <div class="mt-1">
+                                            <input 
+                                                id="fullName" 
+                                                type="text" 
+                                                required
+                                                value={fullName}
+                                                onChange={e => setFullName(e.target.value)}
+                                                class="w-full bg-[#222] border border-[#333] rounded-lg px-4 py-2 text-white focus:outline-none focus:border-[#50C878]" 
+                                            />
+                                        </div>
+                                    </div>
+                                )}
+                                
+                                <div>
+                                    <label htmlFor="email" class="block text-xs font-bold text-gray-400 uppercase tracking-wide">Email Address</label>
+                                    <div class="mt-1">
+                                        <input 
+                                            id="email" 
+                                            type="email" 
+                                            required
+                                            value={email}
+                                            onChange={e => setEmail(e.target.value)}
+                                            class="w-full bg-[#222] border border-[#333] rounded-lg px-4 py-2 text-white focus:outline-none focus:border-[#50C878]" 
+                                        />
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label htmlFor="password" class="block text-xs font-bold text-gray-400 uppercase tracking-wide">Password</label>
+                                    <div class="mt-1">
+                                        <input 
+                                            id="password" 
+                                            type="password" 
+                                            required
+                                            value={password}
+                                            onChange={e => setPassword(e.target.value)}
+                                            class="w-full bg-[#222] border border-[#333] rounded-lg px-4 py-2 text-white focus:outline-none focus:border-[#50C878]" 
+                                        />
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <button 
+                                        type="submit" 
+                                        disabled={loading}
+                                        class="w-full flex justify-center py-3 px-4 border border-transparent rounded-lg text-sm font-semibold text-[#121212] bg-[#50C878] hover:bg-[#40a864] focus:outline-none transition-all"
+                                    >
+                                        {loading ? (
+                                            <div class="h-5 w-5 border-2 border-[#121212] border-t-transparent rounded-full animate-spin"></div>
+                                        ) : authMode === 'login' ? 'Access System' : 'Create Account'}
+                                    </button>
+                                </div>
+                            </form>
+
+                            {/* Demo login tips */}
+                            {authMode === 'login' && (
+                                <div class="mt-6 border-t border-[#333] pt-4 text-center">
+                                    <p class="text-[11px] text-[#50C878]">
+                                        <i class="fa-solid fa-circle-info mr-1"></i>
+                                        Demo Offline Accounts: <strong>admin@aceremnants.com</strong> or <strong>user@aceremnants.com</strong>
+                                    </p>
+                                </div>
+                            )}
+                        </div>
+                        
+                        <div class="mt-4 text-center">
+                            <button 
+                                onClick={() => setConfigModalOpen(true)}
+                                class="text-xs text-gray-500 hover:text-white transition-colors"
+                            >
+                                Configure Supabase integration
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // ==========================================
+        // SUPABASE CONFIG MODAL
+        // ==========================================
+        function SupabaseConfigModal({ isOpen, onClose, sbUrl, setSbUrl, sbKey, setSbKey, handleSaveConfig }) {
+            return (
+                <div class="fixed inset-0 z-50 overflow-y-auto flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+                    <div class="relative bg-[#1A1A1A] border border-[#333] max-w-md w-full rounded-xl p-6 shadow-2xl glow-emerald fade-in">
+                        <div class="flex items-center justify-between mb-4 border-b border-[#333] pb-3">
+                            <h3 class="text-lg font-bold text-white header-font">Supabase Connection Settings</h3>
+                            <button onClick={onClose} class="text-gray-400 hover:text-white transition-colors">
+                                <i class="fa-solid fa-xmark text-lg"></i>
+                            </button>
+                        </div>
+                        
+                        <form onSubmit={handleSaveConfig} class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-1">Supabase URL</label>
+                                <input 
+                                    type="text" 
+                                    required 
+                                    value={sbUrl}
+                                    onChange={e => setSbUrl(e.target.value)}
+                                    class="w-full bg-[#222] border border-[#333] rounded-lg px-4 py-2 text-white focus:outline-none focus:border-[#50C878] text-sm"
+                                />
+                            </div>
+                            
+                            <div>
+                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-1">Anon Public Key</label>
+                                <textarea 
+                                    required 
+                                    rows="4"
+                                    value={sbKey}
+                                    onChange={e => setSbKey(e.target.value)}
+                                    placeholder="Enter your supabase anon public key"
+                                    class="w-full bg-[#222] border border-[#333] rounded-lg px-4 py-2 text-white focus:outline-none focus:border-[#50C878] text-sm font-mono"
+                                ></textarea>
+                            </div>
+                            
+                            <div class="bg-zinc-800/40 border border-[#333] p-3 rounded-lg text-[11px] text-gray-400">
+                                <i class="fa-solid fa-lightbulb text-[#50C878] mr-1"></i>
+                                If you leave the Anon Key blank, the system will run in <strong>Local Offline Fallback Mode</strong> utilizing browser localStorage to store all 6,000+ SKUs, transactions, and users.
+                            </div>
+                            
+                            <div class="flex justify-end space-x-3 pt-3 border-t border-[#333]">
+                                <button 
+                                    type="button" 
+                                    onClick={onClose}
+                                    class="px-4 py-2 text-sm text-gray-400 hover:text-white transition-colors"
+                                >
+                                    Cancel
+                                </button>
+                                <button 
+                                    type="submit" 
+                                    class="px-4 py-2 text-sm text-[#121212] bg-[#50C878] hover:bg-[#40a864] font-semibold rounded-lg transition-colors"
+                                >
+                                    Save & Connect
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            );
+        }
+
+        // ==========================================
+        // DASHBOARD COMPONENT
+        // ==========================================
+        function Dashboard({ db }) {
+            const [kpis, setKpis] = useState({
+                totalQtyWithdrawn: 0,
+                totalValWithdrawn: 0,
+                totalSkus: 0,
+                lowStockCount: 0,
+                topSkus: [],
+                lowStockItems: [],
+                agingStock: []
+            });
+            const [loading, setLoading] = useState(true);
+
+            useEffect(() => {
+                const loadDashboardData = async () => {
+                    try {
+                        // 1. Fetch Inventory page to get stats
+                        // We fetch a larger batch or look at total list for mock
+                        const { data: inv } = await db.getInventory(0, 10000);
+                        const txs = await db.getTransactions();
+
+                        const totalSkus = inv ? inv.length : 0;
+                        const lowStockItems = inv ? inv.filter(item => item.quantity > 0 && item.quantity <= 2) : [];
+                        const lowStockCount = lowStockItems.length;
+
+                        // Calculate MTD (Month to Date) Withdrawals
+                        const now = new Date();
+                        const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+                        
+                        const withdrawals = txs.filter(tx => 
+                            tx.type === 'withdraw' && 
+                            new Date(tx.date) >= startOfMonth
+                        );
+
+                        const totalQtyWithdrawn = withdrawals.reduce((sum, tx) => sum + tx.quantity, 0);
+                        
+                        // Link prices
+                        const priceMap = new Map(inv.map(item => [item.sku, item.price]));
+                        const totalValWithdrawn = withdrawals.reduce((sum, tx) => {
+                            const price = priceMap.get(tx.sku) || 0.00;
+                            return sum + (tx.quantity * price);
+                        }, 0);
+
+                        // Frequency of top 10 SKUs
+                        const frequency = {};
+                        withdrawals.forEach(tx => {
+                            frequency[tx.sku] = (frequency[tx.sku] || 0) + 1;
+                        });
+
+                        const topSkus = Object.keys(frequency)
+                            .map(sku => {
+                                const matchedInv = inv.find(item => item.sku === sku);
+                                return {
+                                    sku,
+                                    description: matchedInv ? matchedInv.description : 'Unknown Product',
+                                    count: frequency[sku]
+                                };
+                            })
+                            .sort((a, b) => b.count - a.count)
+                            .slice(0, 10);
+
+                        // Aging Stock (items with active stock, sorted by updated_at ascending)
+                        const agingStock = inv
+                            .filter(item => item.quantity > 0)
+                            .sort((a, b) => new Date(a.updated_at) - new Date(b.updated_at))
+                            .slice(0, 10);
+
+                        setKpis({
+                            totalQtyWithdrawn,
+                            totalValWithdrawn: parseFloat(totalValWithdrawn.toFixed(2)),
+                            totalSkus,
+                            lowStockCount,
+                            topSkus,
+                            lowStockItems: lowStockItems.slice(0, 10),
+                            agingStock
+                        });
+                    } catch (e) {
+                        console.error("Dashboard calculation error", e);
+                    } finally {
+                        setLoading(false);
+                    }
+                };
+
+                loadDashboardData();
+            }, [db]);
+
+            if (loading) {
+                return (
+                    <div class="h-full flex items-center justify-center">
+                        <div class="h-8 w-8 border-2 border-[#50C878] border-t-transparent rounded-full animate-spin"></div>
+                    </div>
+                );
+            }
+
+            return (
+                <div class="space-y-6 fade-in">
+                    {/* Header */}
+                    <div>
+                        <h2 class="text-2xl font-bold header-font text-white">Console Dashboard</h2>
+                        <p class="text-xs text-gray-500 font-medium">Month-to-Date (MTD) Key Performance Indicators</p>
+                    </div>
+
+                    {/* KPI Stat Cards */}
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                        {/* KPI 1 */}
+                        <div class="bg-[#1A1A1A] border border-[#333] rounded-xl p-5 shadow-lg flex items-center justify-between glow-emerald">
+                            <div>
+                                <p class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Withdrawn Qty (MTD)</p>
+                                <p class="text-2xl font-extrabold text-white header-font">{kpis.totalQtyWithdrawn.toLocaleString()}</p>
+                            </div>
+                            <div class="h-12 w-12 bg-emerald-950/30 border border-[#50C878]/30 rounded-xl flex items-center justify-center text-[#50C878] text-xl">
+                                <i class="fa-solid fa-box-open"></i>
+                            </div>
+                        </div>
+
+                        {/* KPI 2 */}
+                        <div class="bg-[#1A1A1A] border border-[#333] rounded-xl p-5 shadow-lg flex items-center justify-between glow-emerald">
+                            <div>
+                                <p class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Withdrawn Value (MTD)</p>
+                                <p class="text-2xl font-extrabold text-white header-font">${kpis.totalValWithdrawn.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                            </div>
+                            <div class="h-12 w-12 bg-emerald-950/30 border border-[#50C878]/30 rounded-xl flex items-center justify-center text-[#50C878] text-xl">
+                                <i class="fa-solid fa-wallet"></i>
+                            </div>
+                        </div>
+
+                        {/* KPI 3 */}
+                        <div class="bg-[#1A1A1A] border border-[#333] rounded-xl p-5 shadow-lg flex items-center justify-between glow-emerald">
+                            <div>
+                                <p class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Active SKUs</p>
+                                <p class="text-2xl font-extrabold text-white header-font">{kpis.totalSkus.toLocaleString()}</p>
+                            </div>
+                            <div class="h-12 w-12 bg-emerald-950/30 border border-[#50C878]/30 rounded-xl flex items-center justify-center text-[#50C878] text-xl">
+                                <i class="fa-solid fa-tags"></i>
+                            </div>
+                        </div>
+
+                        {/* KPI 4 */}
+                        <div class="bg-[#1A1A1A] border border-[#333] rounded-xl p-5 shadow-lg flex items-center justify-between glow-emerald">
+                            <div>
+                                <p class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-1">Low Stock Alert</p>
+                                <p class={`text-2xl font-extrabold header-font ${kpis.lowStockCount > 0 ? 'text-[#50C878]' : 'text-white'}`}>{kpis.lowStockCount.toLocaleString()}</p>
+                            </div>
+                            <div class={`h-12 w-12 rounded-xl flex items-center justify-center border text-xl ${kpis.lowStockCount > 0 ? 'bg-emerald-950/30 border-[#50C878]/30 text-[#50C878]' : 'bg-zinc-900 border-zinc-800 text-gray-500'}`}>
+                                <i class="fa-solid fa-triangle-exclamation"></i>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Dashboard Lists section */}
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        {/* Top 10 SKUs Frequency */}
+                        <div class="bg-[#1A1A1A] border border-[#333] rounded-xl p-5 shadow-lg flex flex-col h-[400px]">
+                            <h3 class="text-sm font-bold text-white uppercase tracking-wider mb-4 border-b border-[#333] pb-2">
+                                <i class="fa-solid fa-arrow-trend-up text-[#50C878] mr-2"></i> Top 10 MTD SKUs By Frequency
+                            </h3>
+                            <div class="flex-1 overflow-y-auto space-y-3">
+                                {kpis.topSkus.length === 0 ? (
+                                    <div class="h-full flex items-center justify-center text-xs text-gray-500">No withdrawal records this month</div>
+                                ) : (
+                                    kpis.topSkus.map((skuObj, i) => {
+                                        // Calculate percentage relative to top one
+                                        const maxCount = kpis.topSkus[0]?.count || 1;
+                                        const pct = (skuObj.count / maxCount) * 100;
+                                        return (
+                                            <div key={skuObj.sku} class="space-y-1">
+                                                <div class="flex justify-between text-xs font-semibold">
+                                                    <span class="text-white">{skuObj.sku} <span class="text-gray-500 font-normal">({skuObj.description.slice(0, 15)}...)</span></span>
+                                                    <span class="text-[#50C878]">{skuObj.count} txs</span>
+                                                </div>
+                                                <div class="w-full bg-zinc-800 h-2 rounded-full overflow-hidden">
+                                                    <div class="bg-[#50C878] h-full rounded-full" style={{ width: `${pct}%` }}></div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Aging Stock */}
+                        <div class="bg-[#1A1A1A] border border-[#333] rounded-xl p-5 shadow-lg flex flex-col h-[400px]">
+                            <h3 class="text-sm font-bold text-white uppercase tracking-wider mb-4 border-b border-[#333] pb-2">
+                                <i class="fa-solid fa-hourglass-end text-[#50C878] mr-2"></i> Aging Stock Alert (Inactive)
+                            </h3>
+                            <div class="flex-1 overflow-y-auto space-y-3">
+                                {kpis.agingStock.length === 0 ? (
+                                    <div class="h-full flex items-center justify-center text-xs text-gray-500">No active inventory</div>
+                                ) : (
+                                    kpis.agingStock.map(item => (
+                                        <div key={item.sku} class="flex items-center justify-between p-2.5 rounded bg-zinc-900 border border-[#333] text-xs">
+                                            <div class="space-y-0.5">
+                                                <div class="font-bold text-white">{item.sku}</div>
+                                                <div class="text-[10px] text-gray-500">{item.description.slice(0, 25)}...</div>
+                                            </div>
+                                            <div class="text-right space-y-0.5">
+                                                <div class="font-bold text-[#50C878]">Qty: {item.quantity}</div>
+                                                <div class="text-[9px] text-gray-500">Last: {new Date(item.updated_at).toLocaleDateString()}</div>
+                                            </div>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        </div>
+
+                        {/* Low Stock Items List */}
+                        <div class="bg-[#1A1A1A] border border-[#333] rounded-xl p-5 shadow-lg flex flex-col h-[400px]">
+                            <h3 class="text-sm font-bold text-white uppercase tracking-wider mb-4 border-b border-[#333] pb-2">
+                                <i class="fa-solid fa-circle-exclamation text-yellow-500 mr-2"></i> Low Stock Items (Qty &le; 2)
+                            </h3>
+                            <div class="flex-1 overflow-y-auto space-y-3">
+                                {kpis.lowStockItems.length === 0 ? (
+                                    <div class="h-full flex items-center justify-center text-xs text-gray-500 text-center">
+                                        <i class="fa-solid fa-circle-check text-[#50C878] text-xl mb-1 block"></i>
+                                        All inventory stocks adequately supplied
+                                    </div>
+                                ) : (
+                                    kpis.lowStockItems.map(item => (
+                                        <div key={item.sku} class="flex items-center justify-between p-2.5 rounded bg-zinc-900 border border-yellow-950/40 text-xs">
+                                            <div class="space-y-0.5">
+                                                <div class="font-bold text-white">{item.sku}</div>
+                                                <div class="text-[10px] text-gray-500">Location: {item.location}</div>
+                                            </div>
+                                            <div class="text-right">
+                                                <span class="px-2 py-0.5 rounded bg-yellow-950/40 border border-yellow-600/30 text-yellow-500 font-extrabold text-[10px]">
+                                                    Qty: {item.quantity}
+                                                </span>
+                                            </div>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // ==========================================
+        // INVENTORY COMPONENT (6000 SKUs Lazy Loaded + Batch Import)
+        // ==========================================
+        function Inventory({ db, showNotification }) {
+            const [items, setItems] = useState([]);
+            const [page, setPage] = useState(0);
+            const [hasMore, setHasMore] = useState(true);
+            const [totalRows, setTotalRows] = useState(0);
+            const [loading, setLoading] = useState(false);
+            const [initialLoading, setInitialLoading] = useState(true);
+
+            // Filtering states
+            const [search, setSearch] = useState("");
+            const [locationFilter, setLocationFilter] = useState("");
+            const [showOutOfStock, setShowOutOfStock] = useState(false); // Default to FALSE to hide 0 quantity
+
+            // Batch import states
+            const [importing, setImporting] = useState(false);
+            const [csvRows, setCsvRows] = useState([]);
+            const [importBatchIndex, setImportBatchIndex] = useState(0);
+            const [importErrors, setImportErrors] = useState([]);
+            const [importSuccessCount, setImportSuccessCount] = useState(0);
+
+            const observer = useRef();
+            const lastItemElementRef = useRef();
+
+            // Load initial page
+            useEffect(() => {
+                setPage(0);
+                setItems([]);
+                setHasMore(true);
+                loadInventory(0, true);
+            }, [search, locationFilter]);
+
+            // Intersection observer callback for Infinite Roll
+            useEffect(() => {
+                if (loading || initialLoading) return;
+                
+                if (observer.current) observer.current.disconnect();
+
+                observer.current = new IntersectionObserver(entries => {
+                    if (entries[0].isIntersecting && hasMore) {
+                        setPage(prevPage => {
+                            const nextPage = prevPage + 1;
+                            loadInventory(nextPage, false);
+                            return nextPage;
+                        });
+                    }
+                });
+
+                if (lastItemElementRef.current) {
+                    observer.current.observe(lastItemElementRef.current);
+                }
+
+                return () => {
+                    if (observer.current) observer.current.disconnect();
+                };
+            }, [items, hasMore, loading, initialLoading]);
+
+            const loadInventory = async (pageNum, replaceList = false) => {
+                setLoading(true);
+                if (replaceList) setInitialLoading(true);
+                
+                try {
+                    const limit = 1000;
+                    const { data, total } = await db.getInventory(pageNum, limit, search, locationFilter);
+                    
+                    setTotalRows(total);
+                    if (data.length < limit) {
+                        setHasMore(false);
+                    }
+                    
+                    setItems(prev => replaceList ? data : [...prev, ...data]);
+                } catch (e) {
+                    showNotification("Failed to load inventory", "error");
+                } finally {
+                    setLoading(false);
+                    setInitialLoading(false);
+                }
+            };
+
+            // Filter items locally before displaying to implement "hiding items with 0 stock"
+            const displayedItems = useMemo(() => {
+                return items.filter(item => {
+                    if (!showOutOfStock && item.quantity <= 0) {
+                        return false;
+                    }
+                    return true;
+                });
+            }, [items, showOutOfStock]);
+
+            // Handles local CSV parsing & validation
+            const handleCsvUpload = (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+
+                const reader = new FileReader();
+                reader.onload = async (evt) => {
+                    const text = evt.target.result;
+                    const lines = text.split(/\r?\n/);
+                    const parsed = [];
+                    const errors = [];
+
+                    // Skip header row, validate indices
+                    for (let i = 1; i < lines.length; i++) {
+                        const line = lines[i].trim();
+                        if (!line) continue;
+
+                        // Support basic comma separator or quotes
+                        const cols = line.split(/,(?=(?:(?:[^"]*"){2})*[^"]*$)/).map(col => col.replace(/^"|"$/g, '').trim());
+                        
+                        if (cols.length < 5) {
+                            errors.push(`Row ${i + 1}: Insufficient columns. Required: SKU, Description, Quantity, Price, Location`);
+                            continue;
+                        }
+
+                        const [sku, description, qtyStr, priceStr, location] = cols;
+                        const qty = parseInt(qtyStr, 10);
+                        const price = parseFloat(priceStr);
+
+                        // Validations
+                        if (!sku) {
+                            errors.push(`Row ${i + 1}: SKU field is required.`);
+                            continue;
+                        }
+                        if (isNaN(qty) || qty < 0) {
+                            errors.push(`Row ${i + 1} (${sku}): Quantity must be a positive integer.`);
+                            continue;
+                        }
+                        if (isNaN(price) || price < 0) {
+                            errors.push(`Row ${i + 1} (${sku}): Price must be a positive numeric value.`);
+                            continue;
+                        }
+                        // Location validation (001-024)
+                        const locNum = parseInt(location, 10);
+                        if (isNaN(locNum) || locNum < 1 || locNum > 24) {
+                            errors.push(`Row ${i + 1} (${sku}): Location must be between '001' and '024'. Received: ${location}`);
+                            continue;
+                        }
+
+                        parsed.push({
+                            sku,
+                            description,
+                            quantity: qty,
+                            price,
+                            location: String(locNum).padStart(3, '0')
+                        });
+                    }
+
+                    if (parsed.length === 0) {
+                        showNotification("No valid rows parsed from CSV.", "error");
+                        setImportErrors(errors);
+                        return;
+                    }
+
+                    setCsvRows(parsed);
+                    setImportErrors(errors);
+                    setImportBatchIndex(0);
+                    setImportSuccessCount(0);
+                    setImporting(true);
+                };
+                reader.readAsText(file);
+            };
+
+            const executeNextImportBatch = async () => {
+                const batchSize = 1000;
+                const startIndex = importBatchIndex * batchSize;
+                const endIndex = Math.min(startIndex + batchSize, csvRows.length);
+                const batch = csvRows.slice(startIndex, endIndex);
+
+                try {
+                    await db.saveInventoryBatch(batch);
+                    const newSuccess = importSuccessCount + batch.length;
+                    setImportSuccessCount(newSuccess);
+                    
+                    showNotification(`Successfully imported batch ${importBatchIndex + 1} (${batch.length} SKUs)`, "success");
+                    
+                    if (endIndex >= csvRows.length) {
+                        // Finished
+                        setImporting(false);
+                        setCsvRows([]);
+                        setImportBatchIndex(0);
+                        showNotification(`Completed CSV import: ${newSuccess} items saved.`, "success");
+                        loadInventory(0, true); // Refresh
+                    } else {
+                        setImportBatchIndex(prev => prev + 1);
+                    }
+                } catch(e) {
+                    showNotification(`Failed to save batch ${importBatchIndex + 1}`, "error");
+                }
+            };
+
+            const cancelImport = () => {
+                setImporting(false);
+                setCsvRows([]);
+                setImportErrors([]);
+                loadInventory(0, true);
+            };
+
+            return (
+                <div class="space-y-6 fade-in h-full flex flex-col min-h-0">
+                    {/* Header Controls */}
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-4 sm:space-y-0">
+                        <div>
+                            <h2 class="text-2xl font-bold header-font text-white">Inventory Management</h2>
+                            <p class="text-xs text-gray-500 font-medium">Loaded SKU Records: <strong>{totalRows.toLocaleString()}</strong> ({items.length.toLocaleString()} fetched)</p>
+                        </div>
+                        
+                        <div class="flex items-center space-x-3">
+                            {/* Hidden out of stock toggle button */}
+                            <button 
+                                onClick={() => setShowOutOfStock(!showOutOfStock)}
+                                class={`px-4 py-2 text-xs font-semibold rounded-lg border transition-all flex items-center space-x-2 ${
+                                    showOutOfStock 
+                                    ? 'bg-[#50C878]/10 border-[#50C878] text-[#50C878]' 
+                                    : 'bg-zinc-800 border-zinc-700 text-gray-400 hover:text-white'
+                                }`}
+                            >
+                                <i class={`fa-solid ${showOutOfStock ? 'fa-eye' : 'fa-eye-slash'}`}></i>
+                                <span>{showOutOfStock ? 'Showing Out of Stock' : 'Out of Stock Hidden'}</span>
+                            </button>
+
+                            {/* CSV Input Selector */}
+                            <label class="px-4 py-2 text-xs font-semibold rounded-lg border border-[#50C878] text-[#50C878] bg-[#50C878]/5 hover:bg-[#50C878]/10 transition-all cursor-pointer flex items-center space-x-2">
+                                <i class="fa-solid fa-file-csv text-base"></i>
+                                <span>Import CSV</span>
+                                <input 
+                                    type="file" 
+                                    accept=".csv" 
+                                    onChange={handleCsvUpload} 
+                                    class="hidden" 
+                                />
+                            </label>
+                        </div>
+                    </div>
+
+                    {/* Batch Import Controller Widget */}
+                    {importing && (
+                        <div class="bg-[#1A1A1A] border border-[#333] rounded-xl p-5 shadow-2xl glow-emerald space-y-4">
+                            <div class="flex items-center justify-between border-b border-[#333] pb-3">
+                                <div>
+                                    <h3 class="text-sm font-bold text-white header-font uppercase tracking-wider">CSV Batch Importer</h3>
+                                    <p class="text-xs text-gray-500">Processing file in batches of 1,000 rows</p>
+                                </div>
+                                <span class="px-2 py-0.5 rounded bg-zinc-800 text-[10px] text-gray-400 font-bold border border-[#333]">
+                                    Total SKU Rows: {csvRows.toLocaleString()}
+                                </span>
+                            </div>
+
+                            {/* Progress bar */}
+                            <div class="space-y-1">
+                                <div class="flex justify-between text-xs">
+                                    <span class="text-gray-400">Import Progress: <strong class="text-white">{importSuccessCount.toLocaleString()} / {csvRows.length.toLocaleString()} rows</strong></span>
+                                    <span class="text-[#50C878] font-bold">{Math.round((importSuccessCount / csvRows.length) * 100)}%</span>
+                                </div>
+                                <div class="w-full bg-zinc-800 h-2.5 rounded-full overflow-hidden">
+                                    <div class="bg-[#50C878] h-full rounded-full transition-all duration-300" style={{ width: `${(importSuccessCount / csvRows.length) * 100}%` }}></div>
+                                </div>
+                            </div>
+
+                            {/* Error logs collapse */}
+                            {importErrors.length > 0 && (
+                                <div class="bg-red-950/30 border border-red-900/40 rounded-lg p-3 max-h-32 overflow-y-auto space-y-1">
+                                    <p class="text-xs font-bold text-red-400"><i class="fa-solid fa-circle-xmark mr-1"></i> Skipping {importErrors.length} invalid lines:</p>
+                                    {importErrors.map((err, i) => (
+                                        <p key={i} class="text-[10px] text-red-300 font-mono">{err}</p>
+                                    ))}
+                                </div>
+                            )}
+
+                            {/* Control button */}
+                            <div class="flex items-center justify-between pt-2">
+                                <button 
+                                    onClick={cancelImport}
+                                    class="text-xs font-medium text-red-500 hover:text-red-400 transition-colors"
+                                >
+                                    Cancel & Close
+                                </button>
+                                
+                                <button 
+                                    onClick={executeNextImportBatch}
+                                    class="px-5 py-2 text-xs font-bold text-[#121212] bg-[#50C878] hover:bg-[#40a864] rounded-lg shadow transition-all flex items-center space-x-1"
+                                >
+                                    <span>Import Batch {importBatchIndex + 1} ({Math.min(1000, csvRows.length - importSuccessCount).toLocaleString()} rows)</span>
+                                    <i class="fa-solid fa-chevron-right text-[10px]"></i>
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* Filter bar */}
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 bg-[#1A1A1A] p-4 rounded-xl border border-[#333]">
+                        {/* Search SKU/Desc */}
+                        <div class="relative">
+                            <i class="fa-solid fa-magnifying-glass absolute left-3 top-3.5 text-gray-500 text-sm"></i>
+                            <input 
+                                type="text"
+                                placeholder="Search inventory SKU or Description..."
+                                value={search}
+                                onChange={e => setSearch(e.target.value)}
+                                class="w-full bg-[#222] border border-[#333] rounded-lg pl-10 pr-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#50C878]"
+                            />
+                        </div>
+
+                        {/* Location picker */}
+                        <div class="relative">
+                            <i class="fa-solid fa-location-dot absolute left-3 top-3.5 text-gray-500 text-sm"></i>
+                            <select 
+                                value={locationFilter}
+                                onChange={e => setLocationFilter(e.target.value)}
+                                class="w-full bg-[#222] border border-[#333] rounded-lg pl-10 pr-4 py-2.5 text-xs text-white focus:outline-none focus:border-[#50C878] appearance-none"
+                            >
+                                <option value="">All Storage Locations (001 - 024)</option>
+                                {Array.from({ length: 24 }, (_, i) => String(i + 1).padStart(3, '0')).map(loc => (
+                                    <option key={loc} value={loc}>Location {loc}</option>
+                                ))}
+                            </select>
+                            <i class="fa-solid fa-chevron-down absolute right-3 top-4 text-gray-500 text-[10px]"></i>
+                        </div>
+                    </div>
+
+                    {/* Data grid container */}
+                    <div class="flex-1 overflow-auto border border-[#333] rounded-xl bg-[#1A1A1A] flex flex-col min-h-0">
+                        <table class="w-full text-left border-collapse text-xs">
+                            <thead class="bg-zinc-900 border-b border-[#333] sticky top-0 z-10 text-gray-400 font-bold uppercase tracking-wider">
+                                <tr>
+                                    <th class="p-4 w-1/4">SKU</th>
+                                    <th class="p-4 w-2/5">Description</th>
+                                    <th class="p-4 text-right">Quantity</th>
+                                    <th class="p-4 text-right">Price</th>
+                                    <th class="p-4 text-center">Location</th>
+                                    <th class="p-4 text-right">Last Updated</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-[#333]">
+                                {initialLoading ? (
+                                    <tr>
+                                        <td colSpan="6" class="p-12 text-center text-gray-500">
+                                            <div class="h-6 w-6 border-2 border-[#50C878] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
+                                            Seeding/Searching warehouse registry...
+                                        </td>
+                                    </tr>
+                                ) : displayedItems.length === 0 ? (
+                                    <tr>
+                                        <td colSpan="6" class="p-12 text-center text-gray-500 font-medium">
+                                            <i class="fa-solid fa-box-open text-2xl mb-2 text-zinc-700 block"></i>
+                                            No active stock matches selected query
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    displayedItems.map((item, idx) => {
+                                        const isLast = idx === displayedItems.length - 1;
+                                        return (
+                                            <tr 
+                                                key={item.sku} 
+                                                ref={isLast ? lastItemElementRef : undefined}
+                                                class="hover:bg-zinc-800/40 transition-colors"
+                                            >
+                                                <td class="p-4 font-bold text-white header-font tracking-wide">{item.sku}</td>
+                                                <td class="p-4 text-gray-400 truncate max-w-xs" title={item.description}>{item.description || 'No Description'}</td>
+                                                <td class="p-4 text-right font-extrabold">
+                                                    <span class={`px-2 py-0.5 rounded ${
+                                                        item.quantity === 0 ? 'bg-zinc-800 text-gray-600' :
+                                                        item.quantity <= 2 ? 'bg-yellow-950/40 border border-yellow-600/30 text-yellow-500' :
+                                                        'text-white'
+                                                    }`}>
+                                                        {item.quantity.toLocaleString()}
+                                                    </span>
+                                                </td>
+                                                <td class="p-4 text-right text-gray-400">${item.price.toFixed(2)}</td>
+                                                <td class="p-4 text-center font-semibold">
+                                                    <span class="px-2 py-0.5 rounded bg-zinc-800 text-gray-300 border border-zinc-700">
+                                                        {item.location}
+                                                    </span>
+                                                </td>
+                                                <td class="p-4 text-right text-gray-500 font-mono text-[10px]">{new Date(item.updated_at).toLocaleDateString()}</td>
+                                            </tr>
+                                        );
+                                    })
+                                )}
+                            </tbody>
+                        </table>
+                        
+                        {/* Inline loading at the bottom during infinite scroll */}
+                        {loading && !initialLoading && (
+                            <div class="p-4 text-center text-[#50C878] font-bold text-xs bg-zinc-900 border-t border-[#333] flex items-center justify-center space-x-2">
+                                <div class="h-4 w-4 border-2 border-[#50C878] border-t-transparent rounded-full animate-spin"></div>
+                                <span>Lazy loading SKU batch...</span>
+                            </div>
+                        )}
+                    </div>
+                </div>
+            );
+        }
+
+        // ==========================================
+        // STORING COMPONENT (Manual + Barcode scanner listener)
+        // ==========================================
+        function Storing({ db, showNotification }) {
+            const [sku, setSku] = useState("");
+            const [description, setDescription] = useState("");
+            const [quantity, setQuantity] = useState("");
+            const [location, setLocation] = useState("001");
+            const [loading, setLoading] = useState(false);
+
+            // Scanned states
+            const [scannedInfo, setScannedInfo] = useState(null);
+            
+            // Barcode global keypress buffer
+            const barcodeBuffer = useRef("");
+            const lastKeyTime = useRef(0);
+
+            // Fetch SKU information if existing
+            const fetchSkuInfo = async (skuCode) => {
+                if (!skuCode) return;
+                try {
+                    const { data } = await db.getInventory(0, 1, skuCode);
+                    if (data && data.length > 0 && data[0].sku === skuCode) {
+                        setScannedInfo(data[0]);
+                        setDescription(data[0].description || "");
+                        setLocation(data[0].location || "001");
+                    } else {
+                        setScannedInfo(null);
+                        setDescription("");
+                    }
+                } catch(e) {
+                    setScannedInfo(null);
+                }
+            };
+
+            useEffect(() => {
+                if (sku) {
+                    const timer = setTimeout(() => fetchSkuInfo(sku), 400);
+                    return () => clearTimeout(timer);
+                } else {
+                    setScannedInfo(null);
+                }
+            }, [sku]);
+
+            // Barcode keyboard listener (Keystrokes faster than 50ms = scanner input)
+            useEffect(() => {
+                const handleGlobalKeyDown = (e) => {
+                    const now = Date.now();
+                    const diff = now - lastKeyTime.current;
+                    lastKeyTime.current = now;
+
+                    // If it is an Enter key and buffer is long enough, parse
+                    if (e.key === 'Enter') {
+                        if (barcodeBuffer.current.length >= 3 && diff < 80) {
+                            e.preventDefault();
+                            const cleanedSku = barcodeBuffer.current.trim();
+                            setSku(cleanedSku);
+                            fetchSkuInfo(cleanedSku);
+                            showNotification(`Barcode Scanner Detected: ${cleanedSku}`, "info");
+                            
+                            // Focus Quantity Input
+                            const qtyInput = document.getElementById("storing-qty");
+                            if (qtyInput) qtyInput.focus();
+                        }
+                        barcodeBuffer.current = "";
+                    } else {
+                        // Track normal characters
+                        if (diff < 80) {
+                            barcodeBuffer.current += e.key;
+                        } else {
+                            // Reset buffer if delay too long (meaning it's human typing)
+                            barcodeBuffer.current = e.key;
+                        }
+                    }
+                };
+
+                window.addEventListener('keydown', handleGlobalKeyDown);
+                return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+            }, []);
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                const qty = parseInt(quantity, 10);
+
+                if (!sku) return showNotification("SKU is required", "error");
+                if (isNaN(qty) || qty <= 0) return showNotification("Quantity must be a positive integer", "error");
+
+                setLoading(true);
+                try {
+                    await db.storeInventory(sku, description, qty, location);
+                    showNotification(`Successfully stored ${qty} units in SKU ${sku}`, "success");
+                    
+                    // Clear form
+                    setSku("");
+                    setDescription("");
+                    setQuantity("");
+                    setLocation("001");
+                    setScannedInfo(null);
+                } catch(e) {
+                    showNotification(e.message || "Failed to execute storing", "error");
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            // Debug scanner trigger
+            const triggerMockScan = () => {
+                const mockSkus = ["SKU-0010", "SKU-0500", "SKU-2500", "SKU-4999", "SKU-6000", "SKU-NEW-STUFF"];
+                const pick = mockSkus[Math.floor(Math.random() * mockSkus.length)];
+                
+                // Simulate scanner keystrokes
+                let index = 0;
+                const interval = setInterval(() => {
+                    if (index < pick.length) {
+                        const char = pick[index];
+                        window.dispatchEvent(new KeyboardEvent('keydown', { key: char }));
+                        index++;
+                    } else {
+                        clearInterval(interval);
+                        // Send Enter key
+                        setTimeout(() => {
+                            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+                        }, 20);
+                    }
+                }, 10);
+            };
+
+            return (
+                <div class="max-w-xl mx-auto space-y-6 fade-in">
+                    <div>
+                        <h2 class="text-2xl font-bold header-font text-white">Stock Storing Intake</h2>
+                        <p class="text-xs text-gray-500 font-medium">Scan barcode or enter SKU details below to store stock.</p>
+                    </div>
+
+                    {/* Barcode scanner hint card */}
+                    <div class="bg-zinc-900 border border-[#333] rounded-xl p-4 flex items-center justify-between">
+                        <div class="flex items-center space-x-3 text-xs text-gray-400">
+                            <i class="fa-solid fa-barcode text-[#50C878] text-2xl animate-pulse"></i>
+                            <div>
+                                <p class="text-white font-bold">Hardware Barcode Scanner Active</p>
+                                <p>Scan any barcode to auto-populate SKU fields instantly.</p>
+                            </div>
+                        </div>
+                        <button 
+                            onClick={triggerMockScan}
+                            class="px-3 py-1.5 bg-[#50C878]/10 hover:bg-[#50C878]/25 text-[#50C878] text-[10px] font-bold rounded border border-[#50C878]/30 transition-all uppercase"
+                        >
+                            Simulate Scan
+                        </button>
+                    </div>
+
+                    {/* Form card */}
+                    <div class="bg-[#1A1A1A] border border-[#333] rounded-xl p-6 shadow-xl glow-emerald">
+                        <form onSubmit={handleSubmit} class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-1">SKU Code</label>
+                                <input 
+                                    type="text" 
+                                    required 
+                                    value={sku}
+                                    onChange={e => setSku(e.target.value)}
+                                    placeholder="e.g. SKU-0001"
+                                    class="w-full bg-[#222] border border-[#333] rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-[#50C878] text-sm"
+                                />
+                            </div>
+
+                            {/* Scanned metadata info */}
+                            {scannedInfo && (
+                                <div class="bg-emerald-950/20 border border-[#50C878]/30 rounded-lg p-3.5 text-xs grid grid-cols-2 gap-2">
+                                    <div class="col-span-2 text-gray-400">
+                                        Matched Item: <strong class="text-white">{scannedInfo.description}</strong>
+                                    </div>
+                                    <div>
+                                        Current Stock: <strong class="text-[#50C878]">{scannedInfo.quantity} units</strong>
+                                    </div>
+                                    <div>
+                                        Current Location: <strong class="text-white">{scannedInfo.location}</strong>
+                                    </div>
+                                </div>
+                            )}
+
+                            <div>
+                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-1">Description (for new SKUs)</label>
+                                <input 
+                                    type="text"
+                                    value={description}
+                                    onChange={e => setDescription(e.target.value)}
+                                    placeholder="Enter item description details"
+                                    disabled={!!scannedInfo}
+                                    class="w-full bg-[#222] border border-[#333] rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-[#50C878] text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+                                />
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-1">Quantity</label>
+                                    <input 
+                                        id="storing-qty"
+                                        type="number" 
+                                        required 
+                                        min="1"
+                                        value={quantity}
+                                        onChange={e => setQuantity(e.target.value)}
+                                        placeholder="0"
+                                        class="w-full bg-[#222] border border-[#333] rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-[#50C878] text-sm"
+                                    />
+                                </div>
+                                
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-1">Storage Location</label>
+                                    <select 
+                                        value={location}
+                                        onChange={e => setLocation(e.target.value)}
+                                        class="w-full bg-[#222] border border-[#333] rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-[#50C878] text-sm appearance-none"
+                                    >
+                                        {Array.from({ length: 24 }, (_, i) => String(i + 1).padStart(3, '0')).map(loc => (
+                                            <option key={loc} value={loc}>Location {loc}</option>
+                                        ))}
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="pt-4">
+                                <button 
+                                    type="submit" 
+                                    disabled={loading}
+                                    class="w-full py-3 bg-[#50C878] hover:bg-[#40a864] text-[#121212] font-bold rounded-lg transition-all text-sm uppercase tracking-wider flex items-center justify-center"
+                                >
+                                    {loading ? (
+                                        <div class="h-5 w-5 border-2 border-[#121212] border-t-transparent rounded-full animate-spin"></div>
+                                    ) : 'Record Storing Entry'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            );
+        }
+
+        // ==========================================
+        // WITHDRAWAL COMPONENT (Verifies stock & validates user profile)
+        // ==========================================
+        function Withdrawal({ db, showNotification }) {
+            const [sku, setSku] = useState("");
+            const [quantity, setQuantity] = useState("");
+            const [requestor, setRequestor] = useState("");
+            const [loading, setLoading] = useState(false);
+
+            // Match metadata
+            const [inventoryItem, setInventoryItem] = useState(null);
+            
+            // Barcode scanner logic
+            const barcodeBuffer = useRef("");
+            const lastKeyTime = useRef(0);
+
+            const fetchSkuInfo = async (skuCode) => {
+                if (!skuCode) return;
+                try {
+                    const { data } = await db.getInventory(0, 1, skuCode);
+                    if (data && data.length > 0 && data[0].sku === skuCode) {
+                        setInventoryItem(data[0]);
+                    } else {
+                        setInventoryItem(null);
+                    }
+                } catch(e) {
+                    setInventoryItem(null);
+                }
+            };
+
+            useEffect(() => {
+                if (sku) {
+                    const timer = setTimeout(() => fetchSkuInfo(sku), 400);
+                    return () => clearTimeout(timer);
+                } else {
+                    setInventoryItem(null);
+                }
+            }, [sku]);
+
+            // Global barcode listener
+            useEffect(() => {
+                const handleGlobalKeyDown = (e) => {
+                    const now = Date.now();
+                    const diff = now - lastKeyTime.current;
+                    lastKeyTime.current = now;
+
+                    if (e.key === 'Enter') {
+                        if (barcodeBuffer.current.length >= 3 && diff < 80) {
+                            e.preventDefault();
+                            const cleanedSku = barcodeBuffer.current.trim();
+                            setSku(cleanedSku);
+                            fetchSkuInfo(cleanedSku);
+                            showNotification(`Barcode Scanner Detected: ${cleanedSku}`, "info");
+                            
+                            // Focus Quantity Input
+                            const qtyInput = document.getElementById("withdraw-qty");
+                            if (qtyInput) qtyInput.focus();
+                        }
+                        barcodeBuffer.current = "";
+                    } else {
+                        if (diff < 80) {
+                            barcodeBuffer.current += e.key;
+                        } else {
+                            barcodeBuffer.current = e.key;
+                        }
+                    }
+                };
+
+                window.addEventListener('keydown', handleGlobalKeyDown);
+                return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+            }, []);
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                const qty = parseInt(quantity, 10);
+
+                if (!sku) return showNotification("SKU is required", "error");
+                if (isNaN(qty) || qty <= 0) return showNotification("Quantity must be a positive integer", "error");
+                if (!requestor.trim()) return showNotification("Requestor name is required", "error");
+
+                setLoading(true);
+                try {
+                    await db.withdrawInventory(sku, qty, requestor);
+                    showNotification(`Successfully withdrawn ${qty} units of SKU ${sku}`, "success");
+                    
+                    // Clear form
+                    setSku("");
+                    setQuantity("");
+                    setRequestor("");
+                    setInventoryItem(null);
+                } catch(e) {
+                    showNotification(e.message || "Failed to execute withdrawal", "error");
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            const triggerMockScan = () => {
+                const mockSkus = ["SKU-0001", "SKU-0002", "SKU-0010", "SKU-0120"];
+                const pick = mockSkus[Math.floor(Math.random() * mockSkus.length)];
+                
+                let index = 0;
+                const interval = setInterval(() => {
+                    if (index < pick.length) {
+                        window.dispatchEvent(new KeyboardEvent('keydown', { key: pick[index] }));
+                        index++;
+                    } else {
+                        clearInterval(interval);
+                        setTimeout(() => {
+                            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+                        }, 20);
+                    }
+                }, 10);
+            };
+
+            return (
+                <div class="max-w-xl mx-auto space-y-6 fade-in">
+                    <div>
+                        <h2 class="text-2xl font-bold header-font text-white">Stock Withdrawal Dispatch</h2>
+                        <p class="text-xs text-gray-500 font-medium">Verify available inventory limits and record withdrawal transaction logs.</p>
+                    </div>
+
+                    {/* Barcode scanner hint card */}
+                    <div class="bg-zinc-900 border border-[#333] rounded-xl p-4 flex items-center justify-between">
+                        <div class="flex items-center space-x-3 text-xs text-gray-400">
+                            <i class="fa-solid fa-barcode text-[#50C878] text-2xl animate-pulse"></i>
+                            <div>
+                                <p class="text-white font-bold">Hardware Barcode Scanner Active</p>
+                                <p>Scan any barcode to auto-populate SKU fields instantly.</p>
+                            </div>
+                        </div>
+                        <button 
+                            onClick={triggerMockScan}
+                            class="px-3 py-1.5 bg-[#50C878]/10 hover:bg-[#50C878]/25 text-[#50C878] text-[10px] font-bold rounded border border-[#50C878]/30 transition-all uppercase"
+                        >
+                            Simulate Scan
+                        </button>
+                    </div>
+
+                    {/* Form card */}
+                    <div class="bg-[#1A1A1A] border border-[#333] rounded-xl p-6 shadow-xl glow-emerald">
+                        <form onSubmit={handleSubmit} class="space-y-4">
+                            <div>
+                                <label class="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-1">SKU Code</label>
+                                <input 
+                                    type="text" 
+                                    required 
+                                    value={sku}
+                                    onChange={e => setSku(e.target.value)}
+                                    placeholder="e.g. SKU-0001"
+                                    class="w-full bg-[#222] border border-[#333] rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-[#50C878] text-sm"
+                                />
+                            </div>
+
+                            {/* Scanned metadata info */}
+                            {sku && (
+                                <div class="bg-zinc-900 border border-[#333] rounded-lg p-3.5 text-xs">
+                                    {inventoryItem ? (
+                                        <div class="grid grid-cols-2 gap-2">
+                                            <div class="col-span-2 text-gray-400">
+                                                Description: <strong class="text-white">{inventoryItem.description}</strong>
+                                            </div>
+                                            <div>
+                                                In Stock Quantity: <strong class="text-[#50C878]">{inventoryItem.quantity} units</strong>
+                                            </div>
+                                            <div>
+                                                Storage Location: <strong class="text-white">{inventoryItem.location}</strong>
+                                            </div>
+                                        </div>
+                                    ) : (
+                                        <p class="text-yellow-500 font-bold text-center py-1">
+                                            <i class="fa-solid fa-circle-exclamation mr-1"></i> No matching SKU found in warehouse database
+                                        </p>
+                                    )}
+                                </div>
+                            )}
+
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-1">Withdraw Qty</label>
+                                    <input 
+                                        id="withdraw-qty"
+                                        type="number" 
+                                        required 
+                                        min="1"
+                                        value={quantity}
+                                        onChange={e => setQuantity(e.target.value)}
+                                        placeholder="0"
+                                        class="w-full bg-[#222] border border-[#333] rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-[#50C878] text-sm"
+                                    />
+                                </div>
+                                
+                                <div>
+                                    <label class="block text-xs font-bold text-gray-400 uppercase tracking-wide mb-1">Requestor Name</label>
+                                    <input 
+                                        type="text" 
+                                        required 
+                                        value={requestor}
+                                        onChange={e => setRequestor(e.target.value)}
+                                        placeholder="e.g. John Doe"
+                                        class="w-full bg-[#222] border border-[#333] rounded-lg px-4 py-2.5 text-white focus:outline-none focus:border-[#50C878] text-sm"
+                                    />
+                                </div>
+                            </div>
+
+                            <div class="pt-4">
+                                <button 
+                                    type="submit" 
+                                    disabled={loading || (sku !== "" && !inventoryItem)}
+                                    class="w-full py-3 bg-[#50C878] hover:bg-[#40a864] text-[#121212] font-bold rounded-lg transition-all text-sm uppercase tracking-wider flex items-center justify-center disabled:opacity-50 disabled:cursor-not-allowed"
+                                >
+                                    {loading ? (
+                                        <div class="h-5 w-5 border-2 border-[#121212] border-t-transparent rounded-full animate-spin"></div>
+                                    ) : 'Verify & Dispatch Withdrawal'}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            );
+        }
+
+        // ==========================================
+        // TRANSACTION HISTORY COMPONENT (Immutable Ledger)
+        // ==========================================
+        function TransactionHistory({ db }) {
+            const [txs, setTxs] = useState([]);
+            const [loading, setLoading] = useState(true);
+
+            useEffect(() => {
+                const loadTransactions = async () => {
+                    try {
+                        const data = await db.getTransactions();
+                        setTxs(data);
+                    } catch(e) {
+                        console.error(e);
+                    } finally {
+                        setLoading(false);
+                    }
+                };
+                loadTransactions();
+            }, [db]);
+
+            return (
+                <div class="space-y-6 fade-in h-full flex flex-col min-h-0">
+                    <div>
+                        <h2 class="text-2xl font-bold header-font text-white">Immutable Transaction Ledger</h2>
+                        <p class="text-xs text-gray-500 font-medium">Read-only transaction ledger records. Audit logs are cryptographically sealed and immutable.</p>
+                    </div>
+
+                    <div class="flex-1 overflow-auto border border-[#333] rounded-xl bg-[#1A1A1A] flex flex-col min-h-0">
+                        <table class="w-full text-left border-collapse text-xs">
+                            <thead class="bg-zinc-900 border-b border-[#333] sticky top-0 z-10 text-gray-400 font-bold uppercase tracking-wider">
+                                <tr>
+                                    <th class="p-4">Timestamp</th>
+                                    <th class="p-4">Type</th>
+                                    <th class="p-4">SKU</th>
+                                    <th class="p-4">Description</th>
+                                    <th class="p-4 text-right">Quantity</th>
+                                    <th class="p-4">Requestor</th>
+                                    <th class="p-4">Authorized User</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-[#333]">
+                                {loading ? (
+                                    <tr>
+                                        <td colSpan="7" class="p-12 text-center text-gray-500">
+                                            <div class="h-6 w-6 border-2 border-[#50C878] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
+                                            Decrypting transaction records...
+                                        </td>
+                                    </tr>
+                                ) : txs.length === 0 ? (
+                                    <tr>
+                                        <td colSpan="7" class="p-12 text-center text-gray-500 font-medium">
+                                            <i class="fa-solid fa-receipt text-2xl mb-2 text-zinc-700 block"></i>
+                                            Audit database is currently empty
+                                        </td>
+                                    </tr>
+                                ) : (
+                                    txs.map(tx => (
+                                        <tr key={tx.id} class="hover:bg-zinc-800/40 transition-colors">
+                                            <td class="p-4 text-gray-500 font-mono whitespace-nowrap">{new Date(tx.date).toLocaleString()}</td>
+                                            <td class="p-4 font-extrabold uppercase">
+                                                <span class={`px-2 py-0.5 rounded text-[10px] ${
+                                                    tx.type === 'store' 
+                                                    ? 'bg-emerald-950/40 border border-[#50C878]/30 text-[#50C878]' 
+                                                    : 'bg-yellow-950/40 border border-yellow-600/30 text-yellow-500'
+                                                }`}>
+                                                    {tx.type === 'store' ? 'Store' : 'Withdraw'}
+                                                </span>
+                                            </td>
+                                            <td class="p-4 font-bold text-white header-font tracking-wide">{tx.sku}</td>
+                                            <td class="p-4 text-gray-400 truncate max-w-xs">{tx.description}</td>
+                                            <td class="p-4 text-right font-extrabold text-white">{tx.quantity.toLocaleString()}</td>
+                                            <td class="p-4 text-gray-300 font-semibold">{tx.requestor || 'Intake Dispatch'}</td>
+                                            <td class="p-4 text-gray-500 font-mono text-[10px]">{tx.user_email}</td>
+                                        </tr>
+                                    ))
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            );
+        }
+
+        // ==========================================
+        // USER PROFILE & ADMIN CONSOLE COMPONENT
+        // ==========================================
+        function UserProfile({ currentUser, db, showNotification }) {
+            const [usersList, setUsersList] = useState([]);
+            const [loading, setLoading] = useState(false);
+
+            const loadAdminPanel = async () => {
+                if (currentUser.role !== 'admin') return;
+                setLoading(true);
+                try {
+                    const data = await db.getUsers();
+                    setUsersList(data);
+                } catch(e) {
+                    showNotification("Failed to fetch user list", "error");
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            useEffect(() => {
+                loadAdminPanel();
+            }, [currentUser]);
+
+            const handleToggleApproval = async (userId, currentStatus) => {
+                try {
+                    await db.updateUserApproval(userId, !currentStatus);
+                    showNotification("User approval status updated successfully", "success");
+                    loadAdminPanel();
+                } catch(e) {
+                    showNotification(e.message || "Failed to update user approval", "error");
+                }
+            };
+
+            const handleToggleRole = async (userId, currentRole) => {
+                const nextRole = currentRole === 'admin' ? 'user' : 'admin';
+                try {
+                    await db.updateUserRole(userId, nextRole);
+                    showNotification(`Role updated to ${nextRole} successfully`, "success");
+                    loadAdminPanel();
+                } catch(e) {
+                    showNotification(e.message || "Failed to update user role", "error");
+                }
+            };
+
+            return (
+                <div class="max-w-4xl mx-auto space-y-6 fade-in">
+                    <div>
+                        <h2 class="text-2xl font-bold header-font text-white">Profile Console</h2>
+                        <p class="text-xs text-gray-500 font-medium">Manage credentials, account configuration, and system authorizations.</p>
+                    </div>
+
+                    {/* Current User details card */}
+                    <div class="bg-[#1A1A1A] border border-[#333] rounded-xl p-5 shadow-lg flex flex-col sm:flex-row items-center space-y-4 sm:space-y-0 sm:space-x-4">
+                        <div class="h-16 w-16 bg-[#50C878]/10 border border-[#50C878] rounded-full flex items-center justify-center text-[#50C878] font-bold text-2xl uppercase header-font">
+                            {(currentUser.full_name || currentUser.email)[0]}
+                        </div>
+                        <div class="flex-1 text-center sm:text-left">
+                            <h3 class="text-lg font-bold text-white header-font">{currentUser.full_name || 'System Operator'}</h3>
+                            <p class="text-xs text-gray-400 font-mono">{currentUser.email}</p>
+                            <div class="mt-2 flex flex-wrap justify-center sm:justify-start gap-2">
+                                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-950/40 border border-[#50C878]/30 text-[#50C878] tracking-wide">
+                                    Approved Operator
+                                </span>
+                                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-zinc-800 border border-zinc-700 text-gray-300 tracking-wide">
+                                    Role: {currentUser.role}
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Admin user approval panel */}
+                    {currentUser.role === 'admin' && (
+                        <div class="space-y-4">
+                            <div class="flex items-center justify-between">
+                                <h3 class="text-sm font-bold text-white uppercase tracking-wider">
+                                    <i class="fa-solid fa-shield-halved text-[#50C878] mr-2"></i> Security Administrator Panel
+                                </h3>
+                                <button 
+                                    onClick={loadAdminPanel}
+                                    class="text-xs text-gray-500 hover:text-white transition-colors"
+                                >
+                                    <i class="fa-solid fa-rotate-right mr-1"></i> Refresh list
+                                </button>
+                            </div>
+
+                            <div class="border border-[#333] rounded-xl bg-[#1A1A1A] overflow-hidden">
+                                <table class="w-full text-left border-collapse text-xs">
+                                    <thead class="bg-zinc-900 border-b border-[#333] text-gray-400 font-bold uppercase tracking-wider">
+                                        <tr>
+                                            <th class="p-4">Operator</th>
+                                            <th class="p-4">Email</th>
+                                            <th class="p-4 text-center">Status</th>
+                                            <th class="p-4 text-center">Role</th>
+                                            <th class="p-4 text-right">Actions</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-[#333]">
+                                        {loading ? (
+                                            <tr>
+                                                <td colSpan="5" class="p-8 text-center text-gray-500">
+                                                    <div class="h-6 w-6 border-2 border-[#50C878] border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
+                                                    Fetching accounts from database...
+                                                </td>
+                                            </tr>
+                                        ) : usersList.length === 0 ? (
+                                            <tr>
+                                                <td colSpan="5" class="p-8 text-center text-gray-500">No other registered users.</td>
+                                            </tr>
+                                        ) : (
+                                            usersList.map(user => (
+                                                <tr key={user.id} class="hover:bg-zinc-800/40 transition-colors">
+                                                    <td class="p-4 font-bold text-white">{user.full_name || 'New Account'}</td>
+                                                    <td class="p-4 text-gray-400 font-mono">{user.email}</td>
+                                                    <td class="p-4 text-center">
+                                                        <span class={`px-2 py-0.5 rounded text-[9px] font-bold uppercase border ${
+                                                            user.approved 
+                                                            ? 'bg-emerald-950/40 border-[#50C878]/30 text-[#50C878]' 
+                                                            : 'bg-red-950/40 border-red-900/30 text-red-400'
+                                                        }`}>
+                                                            {user.approved ? 'Approved' : 'Pending'}
+                                                        </span>
+                                                    </td>
+                                                    <td class="p-4 text-center capitalize font-semibold text-gray-300">
+                                                        {user.role}
+                                                    </td>
+                                                    <td class="p-4 text-right space-x-2">
+                                                        {user.id !== currentUser.id && (
+                                                            <>
+                                                                <button 
+                                                                    onClick={() => handleToggleApproval(user.id, user.approved)}
+                                                                    class={`px-2.5 py-1 text-[10px] font-bold rounded transition-colors ${
+                                                                        user.approved 
+                                                                        ? 'text-red-400 hover:bg-red-950/30' 
+                                                                        : 'text-[#50C878] hover:bg-emerald-950/30 border border-[#50C878]/30'
+                                                                    }`}
+                                                                >
+                                                                    {user.approved ? 'Revoke Access' : 'Approve Access'}
+                                                                </button>
+                                                                
+                                                                <button 
+                                                                    onClick={() => handleToggleRole(user.id, user.role)}
+                                                                    class="px-2.5 py-1 text-[10px] font-bold text-zinc-400 hover:text-white bg-zinc-800 hover:bg-zinc-700 transition-colors rounded"
+                                                                >
+                                                                    Toggle Role
+                                                                </button>
+                                                            </>
+                                                        )}
+                                                    </td>
+                                                </tr>
+                                            ))
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        // ==========================================
+        // INITIAL DOM RENDER
+        // ==========================================
+        const root = ReactDOM.createRoot(document.getElementById("root"));
+        root.render(<App />);
+    </script>
+</body>
+</html>
